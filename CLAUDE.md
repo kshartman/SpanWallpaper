@@ -22,7 +22,7 @@ No linter is configured.
 SwiftPM package, macOS 11+, no external dependencies. Three targets:
 
 - **SpanWallpaperLib** — pure, AppKit-free logic: `AppConfig` (JSON at `AppPaths.configURL`), image picking (`pickNextImage`/`pickPreviousImage`), folder scanning and filters, fill-rect and aspect-match math (`ImageMath`), layout keys (`DisplayLayout`), temp-file matching, macOS wallpaper-cache probing/purge. **Only this target is unit tested**; put new testable logic here.
-- **SpanWallpaper** (executable, AppKit) — `AppDelegate`, `RotationManager` (singleton; owns rotation state and installs/removes the launchd agent plist), `ImagePipeline` (load/crop/slice/JPEG), `DesktopOverlay` (desktop-level windows, overlay-mode switch), `ScreenLayout` (screen geometry + fingerprint), `WallpaperSetter` (`NSWorkspace` apply + confirmation/resend, black system wallpaper, flock, skip marker, error file), `PreferencesUI`, `StatusBarController`.
+- **SpanWallpaper** (executable, AppKit) — `AppDelegate`, `RotationManager` (singleton; owns rotation state and installs/removes the launchd agent plist), `ImagePipeline` (load/crop/slice/JPEG), `DesktopOverlay` (desktop-level windows, overlay-mode switch), `ScreenLayout` (screen geometry + fingerprint), `WallpaperSetter` (`NSWorkspace` apply + confirmation/resend, black system wallpaper, flock, skip marker, error file), `PreferencesUI` (core window; each collapsible section — Filters, Cache, Displays, Debug — is a `CollapsibleSection` subclass in its own file), `StatusBarController`.
 - **SpanWallpaperTests** — depends on Lib only.
 
 **Two display paths**, chosen by `DesktopOverlay.isEnabled` (read once at launch from `com.apple.spaces` `spans-displays`; the setting only applies after logout):
