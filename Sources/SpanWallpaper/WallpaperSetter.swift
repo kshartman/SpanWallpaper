@@ -258,7 +258,7 @@ enum WallpaperSetter {
                                                       includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         let cutoff = Date().addingTimeInterval(-minCleanupAge)
         for url in items {
-            guard SliceFileMatch.isTempFile(url.lastPathComponent) else { continue }
+            guard TempFileMatch.isTempFile(url.lastPathComponent) else { continue }
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if let modified, modified > cutoff { continue }
             try? fm.removeItem(at: url)

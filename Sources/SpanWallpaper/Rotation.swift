@@ -108,14 +108,7 @@ class RotationManager {
             return
         }
 
-        FolderImageCache.shared.invalidate()
-        let options = scanOptions()
-        let images = imageFiles(in: folder, options: options)
-        guard !images.isEmpty else {
-            Log.info("No images in \(folderPath)")
-            return
-        }
-
+        let images = rescan(folder)
         let next: URL?
         switch config.playMode {
         case .sequential:
@@ -128,18 +121,7 @@ class RotationManager {
             Log.info("No images in \(folderPath)")
             return
         }
-
-        do {
-            try WallpaperSetter.withProcessLock {
-                try processImage(at: nextImage.path, displayMode: config.displayMode)
-                lastAppliedImagePath = nextImage.path
-                self.config?.lastImagePath = nextImage.path
-                self.config?.save()
-                DebugLog.record(action: "next (\(config.playMode.rawValue))", image: nextImage.path)
-            }
-        } catch {
-            Log.info("Rotation error: \(error)")
-        }
+        show(nextImage, action: "next (\(config.playMode.rawValue))", displayMode: config.displayMode)
     }
 
     func applyPrevious() {
@@ -148,21 +130,28 @@ class RotationManager {
         let folder = URL(fileURLWithPath: folderPath)
         guard FileManager.default.isReadableFile(atPath: folder.path) else { return }
 
-        FolderImageCache.shared.invalidate()
-        let options = scanOptions()
-        let images = imageFiles(in: folder, options: options)
-        guard let prev = pickPreviousImage(from: images, lastUsed: config.lastImagePath) else { return }
+        guard let prev = pickPreviousImage(from: rescan(folder), lastUsed: config.lastImagePath) else { return }
+        show(prev, action: "previous", displayMode: config.displayMode)
+    }
 
+    /// The folder's images with the current filters, rescanned so added or removed files count.
+    private func rescan(_ folder: URL) -> [URL] {
+        FolderImageCache.shared.invalidate()
+        return imageFiles(in: folder, options: scanOptions())
+    }
+
+    /// Shows a rotation image and records it as the current one.
+    private func show(_ image: URL, action: String, displayMode: DisplayMode) {
         do {
             try WallpaperSetter.withProcessLock {
-                try processImage(at: prev.path, displayMode: config.displayMode)
-                lastAppliedImagePath = prev.path
-                self.config?.lastImagePath = prev.path
-                self.config?.save()
-                DebugLog.record(action: "previous", image: prev.path)
+                try processImage(at: image.path, displayMode: displayMode)
+                lastAppliedImagePath = image.path
+                config?.lastImagePath = image.path
+                config?.save()
+                DebugLog.record(action: action, image: image.path)
             }
         } catch {
-            Log.info("Previous error: \(error)")
+            Log.info("Could not show \(image.lastPathComponent) (\(action)): \(error)")
         }
     }
 
@@ -190,9 +179,7 @@ class RotationManager {
         guard let currentPath = lastAppliedImagePath ?? config.lastImagePath else { return }
         let imageURL = URL(fileURLWithPath: currentPath)
 
-        let folder = URL(fileURLWithPath: folderPath)
-        FolderImageCache.shared.invalidate()
-        let images = imageFiles(in: folder, options: scanOptions())
+        let images = rescan(URL(fileURLWithPath: folderPath))
         let successor = pickNextImage(from: images, lastUsed: currentPath, playMode: config.playMode)
 
         let retiredDir = imageURL.deletingLastPathComponent()
@@ -224,17 +211,7 @@ class RotationManager {
         resetShuffle()
 
         guard let nextImage = successor else { return }
-        do {
-            try WallpaperSetter.withProcessLock {
-                try processImage(at: nextImage.path, displayMode: config.displayMode)
-                lastAppliedImagePath = nextImage.path
-                self.config?.lastImagePath = nextImage.path
-                self.config?.save()
-                DebugLog.record(action: "next (\(config.playMode.rawValue))", image: nextImage.path)
-            }
-        } catch {
-            Log.info("Rotation error after retire: \(error)")
-        }
+        show(nextImage, action: "next (\(config.playMode.rawValue))", displayMode: config.displayMode)
     }
 
     func resume() {

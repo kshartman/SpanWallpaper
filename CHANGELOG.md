@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+macOS 27 support: instant wallpaper changes, reliable spanning, offline images and a separate layout for three screens in a row.
+
+### Features
+- **Instant changes** (when "Displays have separate Spaces" is off): the wallpaper is drawn in desktop-level windows behind the icons; the system wallpaper is set once to plain black underneath. The launch agent keeps the menu bar app running from login
+- **Separate Spaces warning**: with separate Spaces on, the system-wallpaper path is used and a suppressible alert explains how to switch
+- **Offline images**: Preferences → Displays → Offline 1/2/3/3 wide; shown when the image folder is unavailable (e.g. an external drive dropped by a dock), black if nothing fits
+- **3 wide layout**: three screens in a row (wider than 3:1) get their own folder and offline image, falling back to the 3-display ones
+- **Spinner**: in Preferences and the menu bar while a system wallpaper change is pending
+
+### Bug fixes
+- **Spanning on macOS 27**: system wallpaper changes are confirmed per screen and resent if macOS drops them
+- **Default (Golden Gate) wallpaper flashes**: slice files are no longer deleted while macOS still references them
+- **Lid open / dock reconnect**: screen changes arriving mid-update are queued instead of dropped; overlay windows follow the screens immediately; launch picks the folder for the current layout
+- **Missing folder at login** no longer clears the rotation folder; a mounted drive triggers a redraw
+- **setup.sh** no longer fails when no code-signing identity exists
+
+### Under the hood
+- `DisplayLayout` (layout keys) and `ImageMath.bestAspectMatch` in SpanWallpaperLib, with tests
+- Removed unused slice-file matching, `Log.fail` and unused error cases; consolidated rotation apply code
+- Build is warning-free
+
 ## 2.4.3 — 2026-05-20
 
 Documentation cleanup and initial public release.
