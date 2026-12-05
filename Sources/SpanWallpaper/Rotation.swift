@@ -57,7 +57,7 @@ class RotationManager {
               displayMode: DisplayMode? = nil, playMode: PlayMode? = nil) {
         timer?.invalidate()
         timer = nil
-        uninstallLaunchAgent()
+        if !DesktopOverlay.isEnabled { uninstallLaunchAgent() }
 
         if config == nil { config = AppConfig.load() ?? AppConfig() }
         config?.folderPath = folderPath
@@ -75,7 +75,7 @@ class RotationManager {
 
         resetShuffle()
         applyNext()
-        WallpaperSetter.writeSkipMarker()
+        if !DesktopOverlay.isEnabled { WallpaperSetter.writeSkipMarker() }
         installLaunchAgent()
         scheduleTimer()
         Log.info("Rotation started: \(folderPath), interval \(config?.intervalSeconds ?? AppConfig.defaultInterval)s")
@@ -251,6 +251,12 @@ class RotationManager {
             if let last = saved.lastImagePath {
                 DebugLog.record(action: "resume-rotation", image: last)
             }
+            // The overlay starts empty; draw the current image. Also replaces an older
+            // --rotate agent file with the overlay-mode one.
+            if DesktopOverlay.isEnabled {
+                reapplyCurrent()
+                installLaunchAgent()
+            }
         } else if let singlePath = saved.singleImagePath {
             guard FileManager.default.fileExists(atPath: singlePath) else { return }
             do {
@@ -261,6 +267,7 @@ class RotationManager {
             } catch {
                 Log.info("Reapply error: \(error)")
             }
+            if DesktopOverlay.isEnabled { installLaunchAgent() }
         }
     }
 
@@ -284,11 +291,27 @@ class RotationManager {
         resetShuffle()
         applyNext()
 
-        if isActive {
+        // The legacy agent's --rotate run picks the folder itself; the overlay-mode agent only
+        // keeps the app running, so it doesn't need reinstalling.
+        if isActive && !DesktopOverlay.isEnabled {
             WallpaperSetter.writeSkipMarker()
             uninstallLaunchAgent()
             installLaunchAgent()
         }
+    }
+
+    // MARK: - Single image
+
+    /// Stops rotation and shows one image, remembering it so it comes back after a relaunch.
+    func applySingleImage(at path: String, displayMode: DisplayMode) throws {
+        stop()
+        try processImage(at: path, displayMode: displayMode)
+        if config == nil { config = AppConfig.load() ?? AppConfig() }
+        config?.singleImagePath = path
+        config?.folderPath = nil
+        config?.save()
+        // The overlay needs the app running after login to show the image.
+        if DesktopOverlay.isEnabled { installLaunchAgent() }
     }
 
     // MARK: - Shuffle
@@ -339,6 +362,46 @@ class RotationManager {
          .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
+    private static let launchAgentLabel = "com.shartman.SpanWallpaper"
+
+    /// True when this process was started by our launch agent. `launchctl bootout` would kill
+    /// it, so the agent file is only rewritten and takes effect at the next login.
+    private var isLaunchAgentProcess: Bool {
+        ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == RotationManager.launchAgentLabel
+    }
+
+    /// Legacy mode: run `--rotate` every interval. Overlay mode: launch the menu bar app at login
+    /// without its window, and relaunch it if it crashes (not when the user quits it).
+    private func launchAgentJob(binaryXML: String, intervalSeconds: Int) -> String {
+        if DesktopOverlay.isEnabled {
+            return """
+                <key>ProgramArguments</key>
+                <array>
+                    <string>\(binaryXML)</string>
+                    <string>--background</string>
+                </array>
+                <key>RunAtLoad</key>
+                <true/>
+                <key>KeepAlive</key>
+                <dict>
+                    <key>SuccessfulExit</key>
+                    <false/>
+                </dict>
+            """
+        }
+        return """
+                <key>ProgramArguments</key>
+                <array>
+                    <string>\(binaryXML)</string>
+                    <string>--rotate</string>
+                </array>
+                <key>StartInterval</key>
+                <integer>\(intervalSeconds)</integer>
+                <key>RunAtLoad</key>
+                <true/>
+            """
+    }
+
     private func installLaunchAgent() {
         guard let config = config else { return }
         let binaryXML = RotationManager.xmlEscape(appBinaryPath)
@@ -361,45 +424,38 @@ class RotationManager {
         <plist version="1.0">
         <dict>
             <key>Label</key>
-            <string>com.shartman.SpanWallpaper</string>
-            <key>ProgramArguments</key>
-            <array>
-                <string>\(binaryXML)</string>
-                <string>--rotate</string>
-            </array>
-            <key>StartInterval</key>
-            <integer>\(config.intervalSeconds)</integer>
-            <key>RunAtLoad</key>
-            <true/>
+            <string>\(RotationManager.launchAgentLabel)</string>
+        \(launchAgentJob(binaryXML: binaryXML, intervalSeconds: config.intervalSeconds))
             <key>StandardErrorPath</key>
             <string>/tmp/SpanWallpaper.log</string>\(envBlock)
         </dict>
         </plist>
         """
-        let label = "com.shartman.SpanWallpaper"
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        proc.arguments = ["bootout", "gui/\(getuid())", launchAgentURL.path]
-        try? proc.run()
-        proc.waitUntilExit()
 
+        // The overlay-mode job doesn't depend on folder or interval; leave it alone if unchanged.
+        if DesktopOverlay.isEnabled,
+           (try? String(contentsOf: launchAgentURL, encoding: .utf8)) == plist {
+            return
+        }
+
+        let reload = !isLaunchAgentProcess
+        if reload { runLaunchctl("bootout") }
         try? plist.write(to: launchAgentURL, atomically: true, encoding: .utf8)
-
-        let load = Process()
-        load.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        load.arguments = ["bootstrap", "gui/\(getuid())", launchAgentURL.path]
-        try? load.run()
-        load.waitUntilExit()
-        Log.info("LaunchAgent installed: \(label)")
+        if reload { runLaunchctl("bootstrap") }
+        Log.info("LaunchAgent installed: \(RotationManager.launchAgentLabel)\(reload ? "" : " (takes effect at next login)")")
     }
 
     private func uninstallLaunchAgent() {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        proc.arguments = ["bootout", "gui/\(getuid())", launchAgentURL.path]
-        try? proc.run()
-        proc.waitUntilExit()
+        if !isLaunchAgentProcess { runLaunchctl("bootout") }
         try? FileManager.default.removeItem(at: launchAgentURL)
         Log.info("LaunchAgent removed.")
+    }
+
+    private func runLaunchctl(_ verb: String) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        proc.arguments = [verb, "gui/\(getuid())", launchAgentURL.path]
+        try? proc.run()
+        proc.waitUntilExit()
     }
 }

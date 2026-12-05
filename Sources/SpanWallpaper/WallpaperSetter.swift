@@ -1,5 +1,7 @@
 import AppKit
+import ImageIO
 import SpanWallpaperLib
+import UniformTypeIdentifiers
 
 enum WallpaperSetter {
 
@@ -60,6 +62,48 @@ enum WallpaperSetter {
             var targets: [CGDirectDisplayID: URL] = [:]
             for screen in NSScreen.screens { targets[displayID(of: screen)] = imageURL }
             submit(targets: targets, options: options)
+        }
+    }
+
+    // MARK: - Black system wallpaper (overlay mode)
+
+    private static let blackURL = AppPaths.supportDir.appendingPathComponent("black.png")
+
+    /// In overlay mode the system wallpaper underneath is plain black, so Mission Control, the
+    /// lock screen and any WallpaperAgent fallback show black. Sets every screen that isn't
+    /// already black. Main thread only.
+    static func ensureBlackDesktop() {
+        do {
+            try writeBlackImageIfNeeded()
+        } catch {
+            Log.info("Could not write \(blackURL.lastPathComponent): \(error)")
+            return
+        }
+        var targets: [CGDirectDisplayID: URL] = [:]
+        for screen in NSScreen.screens { targets[screen.displayID] = blackURL }
+        let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
+            .imageScaling: NSNumber(value: NSImageScaling.scaleAxesIndependently.rawValue),
+            .allowClipping: NSNumber(value: true)
+        ]
+        submit(targets: targets, options: options)
+    }
+
+    private static func writeBlackImageIfNeeded() throws {
+        guard !FileManager.default.fileExists(atPath: blackURL.path) else { return }
+        let side = 16
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let dest = CGImageDestinationCreateWithURL(blackURL as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else { throw WallpaperError.writeFailed(blackURL, underlying: CocoaError(.fileWriteUnknown)) }
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        guard let image = ctx.makeImage() else {
+            throw WallpaperError.writeFailed(blackURL, underlying: CocoaError(.fileWriteUnknown))
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else {
+            throw WallpaperError.writeFailed(blackURL, underlying: CocoaError(.fileWriteUnknown))
         }
     }
 
@@ -182,14 +226,6 @@ enum WallpaperSetter {
 
     private static func displayID(of screen: NSScreen) -> CGDirectDisplayID {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
-    }
-
-    private static func onMain(_ block: @escaping () -> Void) {
-        if Thread.isMainThread {
-            block()
-        } else {
-            DispatchQueue.main.async { block() }
-        }
     }
 
     // MARK: - Slice cache management

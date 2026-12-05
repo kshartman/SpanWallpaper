@@ -124,6 +124,13 @@ func processImage(at path: String, displayMode: DisplayMode = .span) throws {
         throw WallpaperError.imageLoadFailed(inputURL)
     }
 
+    if DesktopOverlay.isEnabled {
+        try DesktopOverlay.render(inputURL, displayMode: displayMode)
+        RotationManager.shared.lastAppliedImagePath = path
+        Log.info("Showed wallpaper (\(displayMode.rawValue)) in desktop overlay.")
+        return
+    }
+
     switch displayMode {
     case .span:
         let layout = try ScreenLayout.detect()

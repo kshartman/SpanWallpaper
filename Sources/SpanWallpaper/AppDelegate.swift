@@ -15,7 +15,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let args = CommandLine.arguments
 
         if args.contains("--rotate") {
-            handleRotateTick()
+            // In overlay mode the menu bar app rotates by itself; a --rotate run from an
+            // older launch agent file has nothing to do.
+            if !DesktopOverlay.isEnabled { handleRotateTick() }
             NSApp.terminate(nil)
             return
         }
@@ -37,19 +39,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     RotationManager.shared.start(folderPath: path)
                     DebugLog.record(action: "cli-start-folder", image: path)
                 } else {
-                    RotationManager.shared.stop()
                     do {
-                        try processImage(at: path, displayMode: displayMode)
+                        try RotationManager.shared.applySingleImage(at: path, displayMode: displayMode)
                         DebugLog.record(action: "cli-apply", image: path)
                     } catch {
                         Log.info("ERROR: \(error)")
                     }
                 }
             }
-            if !RotationManager.shared.isActive {
-                WallpaperSetter.waitForPendingApply(limit: 200)
-                NSApp.terminate(nil)
+            // The overlay only exists while the app runs, so in overlay mode carry on as the
+            // menu bar app instead of exiting.
+            if !DesktopOverlay.isEnabled {
+                if !RotationManager.shared.isActive {
+                    WallpaperSetter.waitForPendingApply(limit: 200)
+                    NSApp.terminate(nil)
+                }
+                return
             }
+        }
+
+        // In overlay mode the launch agent starts the app at login and its RunAtLoad also fires
+        // when the agent is installed from a running app; a second copy just exits.
+        if DesktopOverlay.isEnabled && Self.anotherInstanceIsRunning() {
+            Log.info("Another SpanWallpaper is already running; exiting.")
+            NSApp.terminate(nil)
             return
         }
 
@@ -57,9 +70,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         sbc.onShowPreferences = { [weak self] in self?.showPreferences() }
         self.statusBarController = sbc
 
-        RotationManager.shared.resume()
+        if filePaths.isEmpty { RotationManager.shared.resume() }
         registerDisplayObservers()
+        if DesktopOverlay.isEnabled { WallpaperSetter.ensureBlackDesktop() }
+
+        guard !args.contains("--background") else { return }
         showPreferences()
+        if !DesktopOverlay.isEnabled { warnAboutSeparateSpaces() }
+    }
+
+    private static func anotherInstanceIsRunning() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+        let me = ProcessInfo.processInfo.processIdentifier
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .contains { $0.processIdentifier != me }
+    }
+
+    private static let suppressSpacesWarningKey = "suppressSeparateSpacesWarning"
+
+    /// Explains why changes are slow when "Displays have separate Spaces" is on, once per
+    /// launch until the user ticks "Don't show again".
+    private func warnAboutSeparateSpaces() {
+        guard !UserDefaults.standard.bool(forKey: Self.suppressSpacesWarningKey) else { return }
+        let alert = NSAlert()
+        alert.messageText = "\u{201C}Displays have separate Spaces\u{201D} is on"
+        alert.informativeText = """
+            SpanWallpaper is setting the macOS wallpaper, which on macOS 27 takes about 40 seconds \
+            per change and can briefly show the default wallpaper.
+
+            For instant changes, turn off System Settings \u{2192} Desktop & Dock \u{2192} Mission Control \
+            \u{2192} Displays have separate Spaces, then log out and back in.
+            """
+        alert.alertStyle = .warning
+        alert.showsSuppressionButton = true
+        alert.runModal()
+        if alert.suppressionButton?.state == .on {
+            UserDefaults.standard.set(true, forKey: Self.suppressSpacesWarningKey)
+        }
     }
 
     private func handleRotateTick() {
@@ -141,6 +188,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func activeSpaceChanged(_ note: Notification) {
+        // Overlay windows are on every Space already.
+        guard !DesktopOverlay.isEnabled else { return }
         spaceChangeDebounce?.cancel()
         let work = DispatchWorkItem {
             let hasApplied = RotationManager.shared.lastAppliedImagePath != nil
@@ -206,6 +255,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             DispatchQueue.main.async { [weak self] in
+                // A newly connected screen still has its old system wallpaper underneath.
+                if DesktopOverlay.isEnabled { WallpaperSetter.ensureBlackDesktop() }
                 self?.isReapplying = false
                 self?.prefsController?.syncUI()
             }
@@ -223,9 +274,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 prefsController?.syncUI()
                 DebugLog.record(action: "open-folder", image: path)
             } else {
-                RotationManager.shared.stop()
                 do {
-                    try processImage(at: path, displayMode: displayMode)
+                    try RotationManager.shared.applySingleImage(at: path, displayMode: displayMode)
                     DebugLog.record(action: "open-image", image: path)
                 } catch {
                     if window != nil {
@@ -238,7 +288,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         sender.reply(toOpenOrPrint: .success)
 
-        if window == nil && !RotationManager.shared.isActive {
+        if !DesktopOverlay.isEnabled && window == nil && !RotationManager.shared.isActive {
             DispatchQueue.main.async {
                 WallpaperSetter.waitForPendingApply(limit: 200)
                 NSApp.terminate(nil)

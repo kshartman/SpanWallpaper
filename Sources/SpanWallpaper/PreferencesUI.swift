@@ -1221,12 +1221,7 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
             let displayMode = selectedDisplayMode()
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    try processImage(at: path, displayMode: displayMode)
-                    var cfg = RotationManager.shared.config ?? AppConfig.load() ?? AppConfig()
-                    cfg.singleImagePath = path
-                    cfg.folderPath = nil
-                    cfg.save()
-                    RotationManager.shared.config = cfg
+                    try RotationManager.shared.applySingleImage(at: path, displayMode: displayMode)
                     DebugLog.record(action: "apply-image", image: path)
                     DispatchQueue.main.async { [weak self] in self?.syncUI() }
                 } catch {

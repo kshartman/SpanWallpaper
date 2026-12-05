@@ -72,6 +72,15 @@ enum DebugLog {
     }
 }
 
+/// Runs `block` now if on the main thread, otherwise asynchronously on main.
+func onMain(_ block: @escaping () -> Void) {
+    if Thread.isMainThread {
+        block()
+    } else {
+        DispatchQueue.main.async { block() }
+    }
+}
+
 func showError(_ message: String) {
     let alert = NSAlert()
     alert.messageText = "SpanWallpaper"
