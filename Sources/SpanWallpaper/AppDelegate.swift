@@ -47,6 +47,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if !RotationManager.shared.isActive {
+                WallpaperSetter.waitForPendingApply(limit: 200)
                 NSApp.terminate(nil)
             }
             return
@@ -103,6 +104,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             Log.info("ERROR: \(error)")
             WallpaperSetter.writeError("\(error)")
         }
+        // Each attempt can take ~40 s on macOS 27; allow for the initial send plus resends.
+        WallpaperSetter.waitForPendingApply(limit: 200)
 
         if config.autoClearCache, config.cacheAccessConfirmed, WallpaperCache.hasFDA() {
             let deleted = WallpaperCache.purge(keeping: 10)
@@ -236,7 +239,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         sender.reply(toOpenOrPrint: .success)
 
         if window == nil && !RotationManager.shared.isActive {
-            DispatchQueue.main.async { NSApp.terminate(nil) }
+            DispatchQueue.main.async {
+                WallpaperSetter.waitForPendingApply(limit: 200)
+                NSApp.terminate(nil)
+            }
         }
     }
 

@@ -98,6 +98,7 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
     private let retireButton = NSButton(title: "Retire", target: nil, action: nil)
     private let stopButton = NSButton(title: "Stop Rotation", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
+    private let applySpinner = NSProgressIndicator()
     private let separator = NSBox()
 
     private let filterToggle = NSButton(title: "\u{25B6}  Filters", target: nil, action: nil)
@@ -154,6 +155,8 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
     private var filterContainerHeight: NSLayoutConstraint!
     private var cacheContainerHeight: NSLayoutConstraint!
     private var displaysContainerHeight: NSLayoutConstraint!
+    private var statusLeadingPlain: NSLayoutConstraint!
+    private var statusLeadingSpinner: NSLayoutConstraint!
     private var selectedPath: String?
     private var selectedIsFolder = false
 
@@ -181,7 +184,7 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
                           cacheToggle, cacheContainer,
                           displaysToggle, displaysContainer,
                           applyButton, nextButton, backButton, retireButton, stopButton,
-                          statusLabel, separator] {
+                          statusLabel, applySpinner, separator] {
             v.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(v)
         }
@@ -233,6 +236,8 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
 
         NotificationCenter.default.addObserver(self, selector: #selector(externalSyncUI),
                                                name: .spanWallpaperSyncUI, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(externalSyncUI),
+                                               name: WallpaperSetter.stateDidChange, object: nil)
         syncUI()
     }
 
@@ -818,11 +823,18 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
         statusLabel.font = NSFont.systemFont(ofSize: 12)
         statusLabel.maximumNumberOfLines = 2
         statusLabel.lineBreakMode = .byWordWrapping
+
+        applySpinner.style = .spinning
+        applySpinner.controlSize = .small
+        applySpinner.isDisplayedWhenStopped = false
     }
 
     private func layoutConstraints() {
         let c = window.contentView!
         let m: CGFloat = 20
+
+        statusLeadingPlain = statusLabel.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: m)
+        statusLeadingSpinner = statusLabel.leadingAnchor.constraint(equalTo: applySpinner.trailingAnchor, constant: 6)
 
         NSLayoutConstraint.activate([
             dropZone.topAnchor.constraint(equalTo: c.topAnchor, constant: m),
@@ -1046,7 +1058,9 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
 
             // Status row
             statusLabel.topAnchor.constraint(equalTo: stopButton.bottomAnchor, constant: 8),
-            statusLabel.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: m),
+            statusLeadingPlain,
+            applySpinner.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: m),
+            applySpinner.centerYAnchor.constraint(equalTo: statusLabel.firstBaselineAnchor, constant: -4),
             statusLabel.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -m),
             statusLabel.bottomAnchor.constraint(lessThanOrEqualTo: c.bottomAnchor, constant: -m),
         ])
@@ -1140,6 +1154,22 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
             statusLabel.stringValue = ""
         }
 
+        syncApplyIndicator()
+    }
+
+    private func syncApplyIndicator() {
+        let applying = WallpaperSetter.isApplying
+        // Deactivate before activating so the two leading constraints never conflict.
+        let (on, off) = applying ? (statusLeadingSpinner!, statusLeadingPlain!) : (statusLeadingPlain!, statusLeadingSpinner!)
+        off.isActive = false
+        on.isActive = true
+        if applying {
+            applySpinner.startAnimation(nil)
+            statusLabel.stringValue = "Applying wallpaper\u{2026} macOS can take up to a minute."
+            statusLabel.textColor = .secondaryLabelColor
+        } else {
+            applySpinner.stopAnimation(nil)
+        }
     }
 
     func handleFile(_ url: URL) {
@@ -1198,10 +1228,7 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
                     cfg.save()
                     RotationManager.shared.config = cfg
                     DebugLog.record(action: "apply-image", image: path)
-                    DispatchQueue.main.async { [weak self] in
-                        self?.statusLabel.stringValue = "Applied."
-                        self?.statusLabel.textColor = .tertiaryLabelColor
-                    }
+                    DispatchQueue.main.async { [weak self] in self?.syncUI() }
                 } catch {
                     DispatchQueue.main.async { showError(error.localizedDescription) }
                 }

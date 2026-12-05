@@ -36,6 +36,13 @@ class StatusBarController: NSObject, NSMenuDelegate {
             menu.addItem(NSMenuItem.separator())
         }
 
+        if WallpaperSetter.isApplying {
+            let item = NSMenuItem(title: "Applying wallpaper\u{2026}", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+            menu.addItem(NSMenuItem.separator())
+        }
+
         let nextItem = NSMenuItem(title: "Next Wallpaper", action: #selector(nextWallpaper), keyEquivalent: "")
         nextItem.target = self
         nextItem.isEnabled = rotating
