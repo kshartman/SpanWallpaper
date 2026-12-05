@@ -98,7 +98,7 @@ enum WallpaperSetter {
         let unconfirmed = send(targets: targets, options: options, skipConfirmed: true)
         guard !unconfirmed.isEmpty else {
             pending = nil
-            finish(targets: targets)
+            cleanupTempFiles()
             return
         }
 
@@ -159,22 +159,11 @@ enum WallpaperSetter {
     }
 
     private static func complete() {
-        let targets = pending?.targets ?? [:]
         pollTimer?.invalidate()
         pollTimer = nil
         pending = nil
-        finish(targets: targets)
+        cleanupTempFiles()
         NotificationCenter.default.post(name: stateDidChange, object: nil)
-    }
-
-    private static func finish(targets: [CGDirectDisplayID: URL]) {
-        var keep = Set(targets.values.map { $0.lastPathComponent })
-        for screen in NSScreen.screens {
-            if let shown = NSWorkspace.shared.desktopImageURL(for: screen) {
-                keep.insert(shown.lastPathComponent)
-            }
-        }
-        cleanupOldFiles(keeping: keep)
     }
 
     /// Runs the main run loop until the pending apply finishes or `limit` elapses.
@@ -205,22 +194,35 @@ enum WallpaperSetter {
 
     // MARK: - Slice cache management
 
-    /// Forgets the cached slices; the files are removed by the next finished apply.
+    /// Each display alternates between two fixed slice files, A and B, writing whichever one
+    /// the screen isn't showing. The URL still changes on every apply (so WallpaperAgent picks
+    /// it up), but the files are never deleted: WallpaperAgent copies the URL into its
+    /// SystemDefault and per-Space entries, and a missing file makes it fall back to the
+    /// built-in default wallpaper.
+    static func nextSliceURL(for screen: NSScreen, displayID: CGDirectDisplayID) -> URL {
+        let a = AppPaths.supportDir.appendingPathComponent("A_\(displayID).jpg")
+        let b = AppPaths.supportDir.appendingPathComponent("B_\(displayID).jpg")
+        return isShowing(a, on: screen) ? b : a
+    }
+
+    /// Forgets the cached slices. Slice files are never deleted (see `nextSliceURL`).
     static func clearSliceCache() {
         queue.sync { _lastSliceFiles = [:] }
     }
 
-    /// Files this young may belong to an apply still pending in the other process
+    /// Temp files this young may be a JPEG still being written by the other process
     /// (UI app vs. launchd tick), so they are left for a later cleanup.
     private static let minCleanupAge: TimeInterval = 120
 
-    static func cleanupOldFiles(keeping keep: Set<String>) {
+    /// Removes leftover `writeJPEG` temp files. Slice files, including ones from older builds
+    /// with random names, are kept because WallpaperAgent may still reference them.
+    static func cleanupTempFiles() {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: AppPaths.supportDir,
                                                       includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         let cutoff = Date().addingTimeInterval(-minCleanupAge)
         for url in items {
-            guard SliceFileMatch.shouldClean(filename: url.lastPathComponent, keeping: keep) else { continue }
+            guard SliceFileMatch.isTempFile(url.lastPathComponent) else { continue }
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if let modified, modified > cutoff { continue }
             try? fm.removeItem(at: url)

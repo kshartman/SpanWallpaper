@@ -139,7 +139,6 @@ func processImage(at path: String, displayMode: DisplayMode = .span) throws {
         let fillRect = ImageMath.sourceFillRect(sourceSize: sourceSize, canvas: layout.canvasPointSize)
         Log.info("Source crop rect: \(Int(fillRect.origin.x)),\(Int(fillRect.origin.y)) \(Int(fillRect.width))x\(Int(fillRect.height))")
 
-        let runID = UUID().uuidString.prefix(8)
         var sliceFiles: [(slice: ScreenSlice, url: URL)] = []
         sliceFiles.reserveCapacity(layout.slices.count)
 
@@ -150,8 +149,7 @@ func processImage(at path: String, displayMode: DisplayMode = .span) throws {
                 canvasPoints: layout.canvasPointSize,
                 slice: slice
             )
-            let filename = "\(runID)_\(slice.displayID).jpg"
-            let fileURL = AppPaths.supportDir.appendingPathComponent(filename)
+            let fileURL = WallpaperSetter.nextSliceURL(for: slice.screen, displayID: slice.displayID)
             try ImagePipeline.writeJPEG(rendered, to: fileURL)
             sliceFiles.append((slice: slice, url: fileURL))
         }

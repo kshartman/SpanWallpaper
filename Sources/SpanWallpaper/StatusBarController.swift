@@ -4,6 +4,8 @@ import SpanWallpaperLib
 class StatusBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let menu = NSMenu()
+    private let icon = StatusBarController.makeStatusIcon()
+    private let applySpinner = NSProgressIndicator()
 
     var onShowPreferences: (() -> Void)?
 
@@ -11,13 +13,40 @@ class StatusBarController: NSObject, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
 
+        icon.isTemplate = true
         if let button = statusItem.button {
-            button.image = Self.makeStatusIcon()
-            button.image?.isTemplate = true
+            button.image = icon
+
+            applySpinner.style = .spinning
+            applySpinner.controlSize = .small
+            applySpinner.isDisplayedWhenStopped = false
+            applySpinner.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(applySpinner)
+            NSLayoutConstraint.activate([
+                applySpinner.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                applySpinner.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+            ])
         }
 
         menu.delegate = self
         statusItem.menu = menu
+
+        NotificationCenter.default.addObserver(self, selector: #selector(applyStateChanged),
+                                               name: WallpaperSetter.stateDidChange, object: nil)
+    }
+
+    /// Swaps the menu bar icon for a spinner while a wallpaper apply is pending.
+    @objc private func applyStateChanged() {
+        guard let button = statusItem.button else { return }
+        if WallpaperSetter.isApplying {
+            button.image = nil
+            button.toolTip = "Applying wallpaper\u{2026}"
+            applySpinner.startAnimation(nil)
+        } else {
+            applySpinner.stopAnimation(nil)
+            button.image = icon
+            button.toolTip = nil
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
