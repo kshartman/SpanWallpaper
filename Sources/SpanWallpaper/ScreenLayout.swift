@@ -59,6 +59,11 @@ struct ScreenLayout {
         return ScreenLayout(slices: slices, canvasPointSize: canvas)
     }
 
+    /// Display count and combined canvas of the current screens, for `DisplayLayout` lookups.
+    static func current() -> (displayCount: Int, canvas: CGSize) {
+        (NSScreen.screens.count, (try? detect().canvasPointSize) ?? .zero)
+    }
+
     var fingerprint: String {
         slices.map { s in
             "\(s.displayID):\(Int(s.pointOrigin.x)),\(Int(s.pointOrigin.y)):\(Int(s.pointSize.width))x\(Int(s.pointSize.height))@\(s.scaleFactor)"

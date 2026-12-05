@@ -41,9 +41,9 @@ final class DesktopOverlay {
 
     // MARK: - Offline (fallback) images
 
-    /// User-picked images, one per display count, copied into the app's own folder as
-    /// `<count>-<original name>` and shown when the image source (e.g. an external SSD behind a
-    /// Thunderbolt dock) is unavailable.
+    /// User-picked images, one per layout key ("1", "2", "3", "3w"; see `DisplayLayout`), copied
+    /// into the app's own folder as `<key>-<original name>` and shown when the image source
+    /// (e.g. an external SSD behind a Thunderbolt dock) is unavailable.
     static let fallbackDir = AppPaths.supportDir.appendingPathComponent("offline", isDirectory: true)
 
     private static func fallbackURLs() -> [URL] {
@@ -54,21 +54,21 @@ final class DesktopOverlay {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    /// The offline image picked for `displayCount` screens, if any.
-    static func fallbackURL(forDisplayCount displayCount: Int) -> URL? {
-        fallbackURLs().first { $0.lastPathComponent.hasPrefix("\(displayCount)-") }
+    /// The offline image picked for layout `key`, if any.
+    static func fallbackURL(forKey key: String) -> URL? {
+        fallbackURLs().first { $0.lastPathComponent.hasPrefix("\(key)-") }
     }
 
-    /// The name the user picked, without the `<count>-` prefix.
+    /// The name the user picked, without the `<key>-` prefix.
     static func originalName(of fallback: URL) -> String {
         let name = fallback.lastPathComponent
         guard let dash = name.firstIndex(of: "-") else { return name }
         return String(name[name.index(after: dash)...])
     }
 
-    /// Replaces the offline image for `displayCount` screens with a copy of `source`, or removes
-    /// it when `source` is nil. The copy is made before the old image is removed.
-    static func setFallback(_ source: URL?, forDisplayCount displayCount: Int) throws {
+    /// Replaces the offline image for layout `key` with a copy of `source`, or removes it when
+    /// `source` is nil. The copy is made before the old image is removed.
+    static func setFallback(_ source: URL?, forKey key: String) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: fallbackDir, withIntermediateDirectories: true)
         var temp: URL?
@@ -78,11 +78,11 @@ final class DesktopOverlay {
             temp = staged
         }
         do {
-            if let old = fallbackURL(forDisplayCount: displayCount) {
+            if let old = fallbackURL(forKey: key) {
                 try fm.removeItem(at: old)
             }
             if let temp, let source {
-                let name = "\(displayCount)-\(source.lastPathComponent)"
+                let name = "\(key)-\(source.lastPathComponent)"
                 try fm.moveItem(at: temp, to: fallbackDir.appendingPathComponent(name))
             }
         } catch {
@@ -107,11 +107,15 @@ final class DesktopOverlay {
         onMain { shared.show([:], gravity: .resize) }
     }
 
-    /// The pick for the current display count, whatever its shape. Without one, another pick only
-    /// if its aspect ratio is close to the current screens'; otherwise nil (black).
+    /// The pick for the current layout ("3w", then "3" for three screens in a row), whatever its
+    /// shape. Without one, another pick only if its aspect ratio is close to the current screens';
+    /// otherwise nil (black).
     private static func bestFallback() -> URL? {
-        if let exact = fallbackURL(forDisplayCount: NSScreen.screens.count) { return exact }
-        guard let canvas = try? ScreenLayout.detect().canvasPointSize else { return nil }
+        let layout = ScreenLayout.current()
+        for key in DisplayLayout.keys(displayCount: layout.displayCount, canvas: layout.canvas) {
+            if let exact = fallbackURL(forKey: key) { return exact }
+        }
+        let canvas = layout.canvas
         let candidates = fallbackURLs()
         let sizes = candidates.map { url -> CGSize in
             guard let d = imageDimensions(at: url) else { return .zero }

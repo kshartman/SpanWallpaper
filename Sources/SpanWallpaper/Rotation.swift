@@ -278,18 +278,19 @@ class RotationManager {
     }
 
 
-    // MARK: - Monitor-count folder switching
+    // MARK: - Per-layout folder switching
 
-    func switchFolderIfNeeded(displayCount: Int) {
+    /// Switches to the folder set for the current layout (display count, or "3 wide").
+    func switchFolderIfNeeded() {
+        let layout = ScreenLayout.current()
         guard let config = config,
-              let folders = config.monitorFolders,
-              let folder = folders[String(displayCount)],
-              !folder.isEmpty,
+              let folder = DisplayLayout.value(in: config.monitorFolders,
+                                               displayCount: layout.displayCount, canvas: layout.canvas),
               folder != config.folderPath,
               FileManager.default.fileExists(atPath: folder) else { return }
 
-        Log.info("Display count changed to \(displayCount), switching to: \(folder)")
-        DebugLog.record(action: "display-switch (count=\(displayCount))", image: folder)
+        Log.info("Display layout changed (\(layout.displayCount) screens), switching to: \(folder)")
+        DebugLog.record(action: "display-switch (count=\(layout.displayCount))", image: folder)
         self.config?.folderPath = folder
         self.config?.lastImagePath = nil
         self.config?.save()

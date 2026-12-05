@@ -73,9 +73,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         if filePaths.isEmpty {
             RotationManager.shared.resume()
-            // The display count may differ from when the folder was last chosen (e.g. login with
+            // The display layout may differ from when the folder was last chosen (e.g. login with
             // the lid open).
-            RotationManager.shared.switchFolderIfNeeded(displayCount: NSScreen.screens.count)
+            RotationManager.shared.switchFolderIfNeeded()
         }
         registerDisplayObservers()
         if DesktopOverlay.isEnabled { WallpaperSetter.ensureBlackDesktop() }
@@ -119,11 +119,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if WallpaperSetter.consumeSkipMarker() { return }
         guard var config = AppConfig.load(), let folderPath = config.folderPath else { return }
 
-        let displayCount = NSScreen.screens.count
+        let layout = ScreenLayout.current()
         let effectiveFolderPath: String
-        if let folders = config.monitorFolders,
-           let override = folders[String(displayCount)],
-           !override.isEmpty,
+        if let override = DisplayLayout.value(in: config.monitorFolders,
+                                              displayCount: layout.displayCount, canvas: layout.canvas),
            FileManager.default.fileExists(atPath: override) {
             effectiveFolderPath = override
             if override != folderPath {
@@ -269,16 +268,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let img = RotationManager.shared.lastAppliedImagePath {
             DebugLog.record(action: "reapply (\(reason))", image: img)
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let displayCount = NSScreen.screens.count
-            RotationManager.shared.switchFolderIfNeeded(displayCount: displayCount)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            RotationManager.shared.switchFolderIfNeeded()
             RotationManager.shared.reapplyCurrent()
             if let fp = try? ScreenLayout.detect().fingerprint {
-                DispatchQueue.main.async { [weak self] in
+                DispatchQueue.main.async {
                     self?.lastLayoutFingerprint = fp
                 }
             }
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 // A newly connected screen still has its old system wallpaper underneath.
                 if DesktopOverlay.isEnabled { WallpaperSetter.ensureBlackDesktop() }
                 self?.isReapplying = false

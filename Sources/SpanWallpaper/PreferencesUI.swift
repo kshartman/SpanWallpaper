@@ -148,11 +148,17 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
     private let display3Path = NSTextField(labelWithString: "Not set")
     private let display3Button = NSButton(title: "Choose...", target: nil, action: nil)
     private let display3Clear = NSButton(title: "\u{2715}", target: nil, action: nil)
-    // Offline image rows, index i is for i + 1 displays. Button tags carry the display count.
-    private let offlineLabels = (1...3).map { NSTextField(labelWithString: "Offline \($0):") }
-    private let offlinePaths = (1...3).map { _ in NSTextField(labelWithString: "Not set") }
-    private let offlineButtons = (1...3).map { _ in NSButton(title: "Choose...", target: nil, action: nil) }
-    private let offlineClears = (1...3).map { _ in NSButton(title: "\u{2715}", target: nil, action: nil) }
+    // Three screens in a row (see DisplayLayout); falls back to the 3-display folder when unset.
+    private let displayWideLabel = NSTextField(labelWithString: "3 wide:")
+    private let displayWidePath = NSTextField(labelWithString: "Not set")
+    private let displayWideButton = NSButton(title: "Choose...", target: nil, action: nil)
+    private let displayWideClear = NSButton(title: "\u{2715}", target: nil, action: nil)
+    // Offline image rows, one per layout key. Button tags are indexes into offlineKeys.
+    private let offlineKeys = ["1", "2", "3", DisplayLayout.tripleWideKey]
+    private let offlineLabels = ["1", "2", "3", "3 wide"].map { NSTextField(labelWithString: "Offline \($0):") }
+    private let offlinePaths = (0..<4).map { _ in NSTextField(labelWithString: "Not set") }
+    private let offlineButtons = (0..<4).map { _ in NSButton(title: "Choose...", target: nil, action: nil) }
+    private let offlineClears = (0..<4).map { _ in NSButton(title: "\u{2715}", target: nil, action: nil) }
 
     private var filtersExpanded = false
     private var cacheExpanded = false
@@ -218,7 +224,8 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
 
         for v: NSView in [display1Label, display1Path, display1Button, display1Clear,
                           display2Label, display2Path, display2Button, display2Clear,
-                          display3Label, display3Path, display3Button, display3Clear]
+                          display3Label, display3Path, display3Button, display3Clear,
+                          displayWideLabel, displayWidePath, displayWideButton, displayWideClear]
                           + offlineLabels + offlinePaths + offlineButtons + offlineClears {
             v.translatesAutoresizingMaskIntoConstraints = false
             displaysContainer.addSubview(v)
@@ -606,10 +613,10 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
         displaysContainerHeight = displaysContainer.heightAnchor.constraint(equalToConstant: 0)
         displaysContainerHeight.isActive = true
 
-        let labels = [display1Label, display2Label, display3Label] + offlineLabels
-        let paths = [display1Path, display2Path, display3Path] + offlinePaths
-        let buttons = [display1Button, display2Button, display3Button] + offlineButtons
-        let clears = [display1Clear, display2Clear, display3Clear] + offlineClears
+        let labels = [display1Label, display2Label, display3Label, displayWideLabel] + offlineLabels
+        let paths = [display1Path, display2Path, display3Path, displayWidePath] + offlinePaths
+        let buttons = [display1Button, display2Button, display3Button, displayWideButton] + offlineButtons
+        let clears = [display1Clear, display2Clear, display3Clear, displayWideClear] + offlineClears
 
         for label in labels {
             label.textColor = .secondaryLabelColor
@@ -646,12 +653,15 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
         display1Clear.action = #selector(display1ClearTapped)
         display2Clear.action = #selector(display2ClearTapped)
         display3Clear.action = #selector(display3ClearTapped)
+        displayWideButton.action = #selector(displayWideBrowse)
+        displayWideClear.action = #selector(displayWideClearTapped)
+        displayWideButton.toolTip = "Folder for three screens in a row (wider than 3:1). Uses the 3-display folder when not set."
         for (i, (button, clear)) in zip(offlineButtons, offlineClears).enumerated() {
-            button.tag = i + 1
-            clear.tag = i + 1
+            button.tag = i
+            clear.tag = i
             button.action = #selector(offlineBrowse(_:))
             clear.action = #selector(offlineClearTapped(_:))
-            button.toolTip = "Image copied into SpanWallpaper and shown on \(i + 1) display(s) when the image folder is unavailable"
+            button.toolTip = "Image copied into SpanWallpaper and shown for this layout when the image folder is unavailable"
         }
 
         syncDisplaysFolders()
@@ -659,7 +669,7 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
 
     @objc private func displaysToggleTapped() {
         displaysExpanded = !displaysExpanded
-        let expandedHeight: CGFloat = 174
+        let expandedHeight: CGFloat = 230
         let delta = displaysExpanded ? expandedHeight : -expandedHeight
 
         displaysContainer.isHidden = !displaysExpanded
@@ -684,10 +694,10 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
         let config = RotationManager.shared.config ?? AppConfig()
         let folders = config.monitorFolders ?? [:]
 
-        let paths = [display1Path, display2Path, display3Path]
-        let clears = [display1Clear, display2Clear, display3Clear]
+        let paths = [display1Path, display2Path, display3Path, displayWidePath]
+        let clears = [display1Clear, display2Clear, display3Clear, displayWideClear]
 
-        for (i, key) in ["1", "2", "3"].enumerated() {
+        for (i, key) in ["1", "2", "3", DisplayLayout.tripleWideKey].enumerated() {
             if let folder = folders[key], !folder.isEmpty {
                 paths[i].stringValue = (folder as NSString).lastPathComponent
                 paths[i].toolTip = folder
@@ -704,72 +714,77 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
 
     private func syncOfflineImages() {
         for (i, (path, clear)) in zip(offlinePaths, offlineClears).enumerated() {
-            let picked = DesktopOverlay.fallbackURL(forDisplayCount: i + 1)
+            let picked = DesktopOverlay.fallbackURL(forKey: offlineKeys[i])
             path.stringValue = picked.map(DesktopOverlay.originalName(of:)) ?? "Not set"
             path.toolTip = picked?.path
             clear.isHidden = picked == nil
         }
     }
 
-    /// Picking replaces the image previously picked for that display count.
+    /// Picking replaces the image previously picked for that layout.
     @objc private func offlineBrowse(_ sender: NSButton) {
-        let count = sender.tag
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.image]
-        panel.message = "Choose the image to show on \(count) display(s) when the image folder is unavailable"
+        panel.message = "Choose the image to show for \(layoutName(offlineKeys[sender.tag])) when the image folder is unavailable"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        setOfflineImage(url, forDisplayCount: count)
+        setOfflineImage(url, forKey: offlineKeys[sender.tag])
     }
 
     @objc private func offlineClearTapped(_ sender: NSButton) {
-        setOfflineImage(nil, forDisplayCount: sender.tag)
+        setOfflineImage(nil, forKey: offlineKeys[sender.tag])
     }
 
-    private func setOfflineImage(_ url: URL?, forDisplayCount count: Int) {
+    private func setOfflineImage(_ url: URL?, forKey key: String) {
         do {
-            try DesktopOverlay.setFallback(url, forDisplayCount: count)
+            try DesktopOverlay.setFallback(url, forKey: key)
         } catch {
             showError("Could not copy the offline image: \(error.localizedDescription)")
         }
         syncOfflineImages()
     }
 
-    private func browseForDisplayFolder(count: Int) {
+    private func layoutName(_ key: String) -> String {
+        key == DisplayLayout.tripleWideKey ? "three displays in a row" : "\(key) display(s)"
+    }
+
+    private func browseForDisplayFolder(key: String) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.message = "Choose folder for \(count)-display configuration"
+        panel.message = "Choose folder for \(layoutName(key))"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         var config = RotationManager.shared.config ?? AppConfig()
         var folders = config.monitorFolders ?? [:]
-        folders[String(count)] = url.path
+        folders[key] = url.path
         config.monitorFolders = folders
         RotationManager.shared.config = config
         config.save()
         syncDisplaysFolders()
     }
 
-    private func clearDisplayFolder(count: Int) {
+    private func clearDisplayFolder(key: String) {
         var config = RotationManager.shared.config ?? AppConfig()
         var folders = config.monitorFolders ?? [:]
-        folders.removeValue(forKey: String(count))
+        folders.removeValue(forKey: key)
         if folders.isEmpty { config.monitorFolders = nil } else { config.monitorFolders = folders }
         RotationManager.shared.config = config
         config.save()
         syncDisplaysFolders()
     }
 
-    @objc private func display1Browse() { browseForDisplayFolder(count: 1) }
-    @objc private func display2Browse() { browseForDisplayFolder(count: 2) }
-    @objc private func display3Browse() { browseForDisplayFolder(count: 3) }
-    @objc private func display1ClearTapped() { clearDisplayFolder(count: 1) }
-    @objc private func display2ClearTapped() { clearDisplayFolder(count: 2) }
-    @objc private func display3ClearTapped() { clearDisplayFolder(count: 3) }
+    @objc private func display1Browse() { browseForDisplayFolder(key: "1") }
+    @objc private func display2Browse() { browseForDisplayFolder(key: "2") }
+    @objc private func display3Browse() { browseForDisplayFolder(key: "3") }
+    @objc private func displayWideBrowse() { browseForDisplayFolder(key: DisplayLayout.tripleWideKey) }
+    @objc private func display1ClearTapped() { clearDisplayFolder(key: "1") }
+    @objc private func display2ClearTapped() { clearDisplayFolder(key: "2") }
+    @objc private func display3ClearTapped() { clearDisplayFolder(key: "3") }
+    @objc private func displayWideClearTapped() { clearDisplayFolder(key: DisplayLayout.tripleWideKey) }
 
     #if DEBUG_UI
     private func setupDebugSection() {
@@ -1114,10 +1129,13 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
             statusLabel.bottomAnchor.constraint(lessThanOrEqualTo: c.bottomAnchor, constant: -m),
         ])
 
-        // Offline image rows, below the 3-display folder row
+        // "3 wide" folder row, then the offline image rows, below the 3-display folder row
+        let wideRow = (label: displayWideLabel, button: displayWideButton, path: displayWidePath, clear: displayWideClear)
+        let extraRows = [wideRow] + (0..<offlineLabels.count).map {
+            (label: offlineLabels[$0], button: offlineButtons[$0], path: offlinePaths[$0], clear: offlineClears[$0])
+        }
         var rowAbove: NSView = display3Label
-        for i in 0..<offlineLabels.count {
-            let (label, button, path, clear) = (offlineLabels[i], offlineButtons[i], offlinePaths[i], offlineClears[i])
+        for (label, button, path, clear) in extraRows {
             NSLayoutConstraint.activate([
                 label.topAnchor.constraint(equalTo: rowAbove.bottomAnchor, constant: 8),
                 label.leadingAnchor.constraint(equalTo: displaysContainer.leadingAnchor),
@@ -1290,11 +1308,11 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
         } else {
             RotationManager.shared.stop()
             let displayMode = selectedDisplayMode()
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 do {
                     try RotationManager.shared.applySingleImage(at: path, displayMode: displayMode)
                     DebugLog.record(action: "apply-image", image: path)
-                    DispatchQueue.main.async { [weak self] in self?.syncUI() }
+                    DispatchQueue.main.async { self?.syncUI() }
                 } catch {
                     DispatchQueue.main.async { showError(error.localizedDescription) }
                 }

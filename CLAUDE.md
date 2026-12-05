@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 swift build -c release                             # compile only
-swift test                                         # 68 unit tests
+swift test                                         # 74 unit tests
 swift test list                                    # test IDs (class names != file names)
 swift test --filter PickNextTests                  # one test class
 swift test --filter AppConfigTests/testRoundTrip   # one test method
@@ -45,7 +45,8 @@ These are non-obvious constraints. Getting them wrong causes bugs.
 - Layout math uses AppKit **points** (DPI-independent); output slices use **native pixels** (`pointSize * backingScaleFactor`). Critical for mixed-DPI multi-monitor setups.
 - Wallpaper apply must happen on the **main thread** (`NSWorkspace.setDesktopImageURL` requirement).
 - **Span mode** uses the full pipeline (load, crop, slice, then overlay or write JPEG + apply). **Fit/Fill** skip slicing: the overlay scales the original with layer `contentsGravity`; legacy mode passes the original image to `NSWorkspace`.
-- **Offline images** (overlay mode): when the image source is unavailable (e.g. an external SSD behind a Thunderbolt dock that drops on lid open), the overlay shows a user-picked image copied into `<support>/offline/<count>-<name>` (Preferences → Displays → Offline 1/2/3; a pick replaces the previous one for that count). The pick for the current display count is used whatever its shape; without one, another pick only if its aspect ratio is within ~22% of the canvas (`ImageMath.bestAspectMatch`); otherwise black. A missing rotation folder at launch keeps rotation configured, and `NSWorkspace.didMountNotification` triggers a redraw when the drive returns.
+- **Layout keys** (`DisplayLayout` in Lib): per-layout settings are keyed by display count ("1", "2", "3"), except three screens whose bounding box is wider than 3:1 (in a row) use "3w" first, falling back to "3". A screen above two others is ~16:9 and stays "3". Used for `monitorFolders` (Preferences → Displays → "3 wide") and offline images.
+- **Offline images** (overlay mode): when the image source is unavailable (e.g. an external SSD behind a Thunderbolt dock that drops on lid open), the overlay shows a user-picked image copied into `<support>/offline/<key>-<name>` (Preferences → Displays → Offline 1/2/3/3 wide; a pick replaces the previous one for that key). The pick for the current layout key is used whatever its shape; without one, another pick only if its aspect ratio is within ~22% of the canvas (`ImageMath.bestAspectMatch`); otherwise black. A missing rotation folder at launch keeps rotation configured, and `NSWorkspace.didMountNotification` triggers a redraw when the drive returns.
 - **Screen changes are queued, not dropped**: a change arriving during a re-apply runs again afterwards (lid open can report a transient one-display layout first). Overlay windows are re-synced to the screens immediately on every change. Launch also switches to the folder for the current display count.
 - **Overlay launch agent**: installing it from a running app fires `RunAtLoad`, which starts a duplicate that exits (exit 0, so `KeepAlive.SuccessfulExit=false` doesn't relaunch it). A process started by the agent (`XPC_SERVICE_NAME` == label) never runs `launchctl bootout`, which would kill itself; it only rewrites the plist.
 - **Cross-process locking** via `flock` on all wallpaper-apply paths prevents the UI process and launchd agent from interleaving `NSWorkspace` calls.
