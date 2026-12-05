@@ -7,8 +7,10 @@ final class CacheSection: CollapsibleSection {
     private let cacheButton = NSButton(title: "Clear Cache Now", target: nil, action: nil)
 
     init() {
-        super.init(title: "Cache", expandedHeight: 60)
+        super.init(title: "Cache")
     }
+
+    override func bottomView() -> NSView { cacheButton }
 
     override func titleSuffix() -> String {
         (RotationManager.shared.config ?? AppConfig()).autoClearCache ? " (auto)" : ""
@@ -19,7 +21,6 @@ final class CacheSection: CollapsibleSection {
 
         autoClearCheckbox.target = self
         autoClearCheckbox.action = #selector(autoClearChanged)
-        autoClearCheckbox.contentTintColor = .secondaryLabelColor
         autoClearCheckbox.state = (RotationManager.shared.config ?? AppConfig()).autoClearCache ? .on : .off
 
         CollapsibleSection.smallButton(cacheButton)

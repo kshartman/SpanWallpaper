@@ -1,21 +1,21 @@
 import AppKit
 
-/// A "▶ Title" toggle with a container below it that expands to a fixed height, growing the
-/// window downward. Subclasses add their controls to `container` in `buildContent()` and can
-/// show state in the title via `titleSuffix()`.
+/// A "▶ Title" toggle with a container below it that expands to fit its contents, growing the
+/// window downward. Subclasses add their controls to `container` in `buildContent()`, return
+/// the lowest control from `bottomView()`, and can show state in the title via `titleSuffix()`.
 class CollapsibleSection: NSObject {
     let toggle = NSButton(title: "", target: nil, action: nil)
     let container = NSView()
 
     private let title: String
-    private let expandedHeight: CGFloat
-    private var heightConstraint: NSLayoutConstraint!
+    /// Collapsed: container height 0. Expanded: container bottom just below `bottomView()`.
+    private var collapsedConstraint: NSLayoutConstraint!
+    private var fitConstraint: NSLayoutConstraint!
     private(set) var isExpanded = false
     private weak var window: NSWindow?
 
-    init(title: String, expandedHeight: CGFloat) {
+    init(title: String) {
         self.title = title
-        self.expandedHeight = expandedHeight
         super.init()
     }
 
@@ -39,9 +39,9 @@ class CollapsibleSection: NSObject {
         toggle.action = #selector(toggleTapped)
 
         container.isHidden = true
-        heightConstraint = container.heightAnchor.constraint(equalToConstant: 0)
+        collapsedConstraint = container.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            heightConstraint,
+            collapsedConstraint,
             toggle.topAnchor.constraint(equalTo: anchor, constant: spacing),
             toggle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m),
             container.topAnchor.constraint(equalTo: toggle.bottomAnchor, constant: 8),
@@ -50,6 +50,7 @@ class CollapsibleSection: NSObject {
         ])
 
         buildContent()
+        fitConstraint = container.bottomAnchor.constraint(equalTo: bottomView().bottomAnchor, constant: 4)
         updateTitle()
         return container
     }
@@ -65,6 +66,9 @@ class CollapsibleSection: NSObject {
     /// Override to create, style and lay out the section's controls inside `container`.
     func buildContent() {}
 
+    /// Override to return the lowest control; the expanded container ends just below it.
+    func bottomView() -> NSView { container }
+
     /// Override to show state next to the title, e.g. " (2 active)".
     func titleSuffix() -> String { "" }
 
@@ -75,11 +79,20 @@ class CollapsibleSection: NSObject {
 
     @objc private func toggleTapped() {
         isExpanded.toggle()
+        let delta: CGFloat
+        if isExpanded {
+            // Measure the contents with the fit constraint before laying out the window.
+            collapsedConstraint.isActive = false
+            fitConstraint.isActive = true
+            delta = container.fittingSize.height
+        } else {
+            delta = -container.frame.height
+            fitConstraint.isActive = false
+            collapsedConstraint.isActive = true
+        }
         container.isHidden = !isExpanded
-        heightConstraint.constant = isExpanded ? expandedHeight : 0
 
         if let window {
-            let delta = isExpanded ? expandedHeight : -expandedHeight
             var frame = window.frame
             frame.size.height += delta
             frame.origin.y -= delta

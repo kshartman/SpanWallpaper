@@ -25,8 +25,10 @@ final class FiltersSection: CollapsibleSection, NSTextFieldDelegate {
     private let maxHeightSuffix = NSTextField(labelWithString: "H")
 
     init() {
-        super.init(title: "Filters", expandedHeight: 140)
+        super.init(title: "Filters")
     }
+
+    override func bottomView() -> NSView { maxWidthField }
 
     override func titleSuffix() -> String {
         let count = activeFilterCount()
@@ -45,7 +47,6 @@ final class FiltersSection: CollapsibleSection, NSTextFieldDelegate {
     private func style() {
         recursiveCheckbox.target = self
         recursiveCheckbox.action = #selector(filterChanged)
-        recursiveCheckbox.contentTintColor = .secondaryLabelColor
 
         for label in [excludeLabel, excludePlusLabel, minSizeLabel, maxSizeLabel,
                       minWidthSuffix, minHeightSuffix, maxWidthSuffix, maxHeightSuffix, minSizeX, maxSizeX] {

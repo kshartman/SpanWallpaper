@@ -24,8 +24,10 @@ final class DisplaysSection: CollapsibleSection {
     private let offlineRows = zip(keys, ["1", "2", "3", "3 wide"]).map { Row(key: $0, label: "Offline \($1):") }
 
     init() {
-        super.init(title: "Displays", expandedHeight: 230)
+        super.init(title: "Displays")
     }
+
+    override func bottomView() -> NSView { offlineRows.last?.button ?? container }
 
     override func titleSuffix() -> String {
         let count = (RotationManager.shared.config ?? AppConfig()).monitorFolders?.values.filter { !$0.isEmpty }.count ?? 0

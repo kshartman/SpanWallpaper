@@ -8,8 +8,10 @@ final class DebugSection: CollapsibleSection {
     private let debugViewButton = NSButton(title: "View Log", target: nil, action: nil)
 
     init() {
-        super.init(title: "Debug", expandedHeight: 60)
+        super.init(title: "Debug")
     }
+
+    override func bottomView() -> NSView { debugViewButton }
 
     override func titleSuffix() -> String {
         (RotationManager.shared.config ?? AppConfig()).debugLog ? " (on)" : ""
@@ -20,7 +22,6 @@ final class DebugSection: CollapsibleSection {
 
         debugCheckbox.target = self
         debugCheckbox.action = #selector(debugCheckboxChanged)
-        debugCheckbox.contentTintColor = .secondaryLabelColor
         debugCheckbox.state = (RotationManager.shared.config ?? AppConfig()).debugLog ? .on : .off
 
         CollapsibleSection.smallButton(debugViewButton)
