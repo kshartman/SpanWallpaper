@@ -7,6 +7,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var hasProcessed = false
     private var screenChangeDebounce: DispatchWorkItem?
     private var isReapplying = false
+    private var reapplyQueued = false
     private var lastLayoutFingerprint: String?
 
     var window: NSWindow? { prefsController?.window }
@@ -70,7 +71,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         sbc.onShowPreferences = { [weak self] in self?.showPreferences() }
         self.statusBarController = sbc
 
-        if filePaths.isEmpty { RotationManager.shared.resume() }
+        if filePaths.isEmpty {
+            RotationManager.shared.resume()
+            // The display count may differ from when the folder was last chosen (e.g. login with
+            // the lid open).
+            RotationManager.shared.switchFolderIfNeeded(displayCount: NSScreen.screens.count)
+        }
         registerDisplayObservers()
         if DesktopOverlay.isEnabled { WallpaperSetter.ensureBlackDesktop() }
 
@@ -185,6 +191,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(volumeDidMount),
+            name: NSWorkspace.didMountNotification,
+            object: nil
+        )
+    }
+
+    /// An image source on an external drive may be back (e.g. the dock reconnected), so redraw
+    /// the real image in place of the fallback.
+    @objc private func volumeDidMount(_ note: Notification) {
+        guard DesktopOverlay.isEnabled else { return }
+        debouncedReapply(reason: "volume mounted")
     }
 
     @objc private func activeSpaceChanged(_ note: Notification) {
@@ -212,6 +231,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func screenParametersChanged(_ note: Notification) {
+        // Keep overlay windows matched to the screens right away; the re-render follows.
+        if DesktopOverlay.isEnabled { DesktopOverlay.shared.syncWindows() }
         screenChangeDebounce?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.debouncedReapply(reason: "screen change") }
         screenChangeDebounce = work
@@ -226,8 +247,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func debouncedReapply(reason: String) {
+        // Opening a laptop lid can report a transient layout (e.g. one display) before the real
+        // one, so a change arriving mid re-apply runs again afterwards instead of being dropped.
         guard !isReapplying else {
-            Log.info("Re-apply already in progress, skipping (\(reason))")
+            Log.info("Re-apply already in progress, queuing (\(reason))")
+            reapplyQueued = true
             return
         }
         guard RotationManager.shared.lastAppliedImagePath != nil else { return }
@@ -259,6 +283,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 if DesktopOverlay.isEnabled { WallpaperSetter.ensureBlackDesktop() }
                 self?.isReapplying = false
                 self?.prefsController?.syncUI()
+                if self?.reapplyQueued == true {
+                    self?.reapplyQueued = false
+                    self?.debouncedReapply(reason: "queued screen change")
+                }
             }
         }
     }

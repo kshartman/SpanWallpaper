@@ -148,6 +148,11 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
     private let display3Path = NSTextField(labelWithString: "Not set")
     private let display3Button = NSButton(title: "Choose...", target: nil, action: nil)
     private let display3Clear = NSButton(title: "\u{2715}", target: nil, action: nil)
+    // Offline image rows, index i is for i + 1 displays. Button tags carry the display count.
+    private let offlineLabels = (1...3).map { NSTextField(labelWithString: "Offline \($0):") }
+    private let offlinePaths = (1...3).map { _ in NSTextField(labelWithString: "Not set") }
+    private let offlineButtons = (1...3).map { _ in NSButton(title: "Choose...", target: nil, action: nil) }
+    private let offlineClears = (1...3).map { _ in NSButton(title: "\u{2715}", target: nil, action: nil) }
 
     private var filtersExpanded = false
     private var cacheExpanded = false
@@ -213,7 +218,8 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
 
         for v: NSView in [display1Label, display1Path, display1Button, display1Clear,
                           display2Label, display2Path, display2Button, display2Clear,
-                          display3Label, display3Path, display3Button, display3Clear] {
+                          display3Label, display3Path, display3Button, display3Clear]
+                          + offlineLabels + offlinePaths + offlineButtons + offlineClears {
             v.translatesAutoresizingMaskIntoConstraints = false
             displaysContainer.addSubview(v)
         }
@@ -600,10 +606,10 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
         displaysContainerHeight = displaysContainer.heightAnchor.constraint(equalToConstant: 0)
         displaysContainerHeight.isActive = true
 
-        let labels = [display1Label, display2Label, display3Label]
-        let paths = [display1Path, display2Path, display3Path]
-        let buttons = [display1Button, display2Button, display3Button]
-        let clears = [display1Clear, display2Clear, display3Clear]
+        let labels = [display1Label, display2Label, display3Label] + offlineLabels
+        let paths = [display1Path, display2Path, display3Path] + offlinePaths
+        let buttons = [display1Button, display2Button, display3Button] + offlineButtons
+        let clears = [display1Clear, display2Clear, display3Clear] + offlineClears
 
         for label in labels {
             label.textColor = .secondaryLabelColor
@@ -640,13 +646,20 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
         display1Clear.action = #selector(display1ClearTapped)
         display2Clear.action = #selector(display2ClearTapped)
         display3Clear.action = #selector(display3ClearTapped)
+        for (i, (button, clear)) in zip(offlineButtons, offlineClears).enumerated() {
+            button.tag = i + 1
+            clear.tag = i + 1
+            button.action = #selector(offlineBrowse(_:))
+            clear.action = #selector(offlineClearTapped(_:))
+            button.toolTip = "Image copied into SpanWallpaper and shown on \(i + 1) display(s) when the image folder is unavailable"
+        }
 
         syncDisplaysFolders()
     }
 
     @objc private func displaysToggleTapped() {
         displaysExpanded = !displaysExpanded
-        let expandedHeight: CGFloat = 90
+        let expandedHeight: CGFloat = 174
         let delta = displaysExpanded ? expandedHeight : -expandedHeight
 
         displaysContainer.isHidden = !displaysExpanded
@@ -685,7 +698,43 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
                 clears[i].isHidden = true
             }
         }
+        syncOfflineImages()
         updateDisplaysToggleTitle()
+    }
+
+    private func syncOfflineImages() {
+        for (i, (path, clear)) in zip(offlinePaths, offlineClears).enumerated() {
+            let picked = DesktopOverlay.fallbackURL(forDisplayCount: i + 1)
+            path.stringValue = picked.map(DesktopOverlay.originalName(of:)) ?? "Not set"
+            path.toolTip = picked?.path
+            clear.isHidden = picked == nil
+        }
+    }
+
+    /// Picking replaces the image previously picked for that display count.
+    @objc private func offlineBrowse(_ sender: NSButton) {
+        let count = sender.tag
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        panel.message = "Choose the image to show on \(count) display(s) when the image folder is unavailable"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        setOfflineImage(url, forDisplayCount: count)
+    }
+
+    @objc private func offlineClearTapped(_ sender: NSButton) {
+        setOfflineImage(nil, forDisplayCount: sender.tag)
+    }
+
+    private func setOfflineImage(_ url: URL?, forDisplayCount count: Int) {
+        do {
+            try DesktopOverlay.setFallback(url, forDisplayCount: count)
+        } catch {
+            showError("Could not copy the offline image: \(error.localizedDescription)")
+        }
+        syncOfflineImages()
     }
 
     private func browseForDisplayFolder(count: Int) {
@@ -1064,6 +1113,28 @@ class PreferencesController: NSObject, NSTextFieldDelegate {
             statusLabel.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -m),
             statusLabel.bottomAnchor.constraint(lessThanOrEqualTo: c.bottomAnchor, constant: -m),
         ])
+
+        // Offline image rows, below the 3-display folder row
+        var rowAbove: NSView = display3Label
+        for i in 0..<offlineLabels.count {
+            let (label, button, path, clear) = (offlineLabels[i], offlineButtons[i], offlinePaths[i], offlineClears[i])
+            NSLayoutConstraint.activate([
+                label.topAnchor.constraint(equalTo: rowAbove.bottomAnchor, constant: 8),
+                label.leadingAnchor.constraint(equalTo: displaysContainer.leadingAnchor),
+
+                button.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+                button.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 4),
+
+                path.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+                path.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 6),
+                path.trailingAnchor.constraint(equalTo: clear.leadingAnchor, constant: -4),
+
+                clear.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+                clear.trailingAnchor.constraint(equalTo: displaysContainer.trailingAnchor),
+                clear.widthAnchor.constraint(equalToConstant: 20),
+            ])
+            rowAbove = label
+        }
 
         #if DEBUG_UI
         NSLayoutConstraint.activate([

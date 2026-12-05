@@ -39,6 +39,87 @@ final class DesktopOverlay {
         }
     }
 
+    // MARK: - Offline (fallback) images
+
+    /// User-picked images, one per display count, copied into the app's own folder as
+    /// `<count>-<original name>` and shown when the image source (e.g. an external SSD behind a
+    /// Thunderbolt dock) is unavailable.
+    static let fallbackDir = AppPaths.supportDir.appendingPathComponent("offline", isDirectory: true)
+
+    private static func fallbackURLs() -> [URL] {
+        let items = (try? FileManager.default.contentsOfDirectory(
+            at: fallbackDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        return items
+            .filter { imageExtensions.contains($0.pathExtension.lowercased()) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// The offline image picked for `displayCount` screens, if any.
+    static func fallbackURL(forDisplayCount displayCount: Int) -> URL? {
+        fallbackURLs().first { $0.lastPathComponent.hasPrefix("\(displayCount)-") }
+    }
+
+    /// The name the user picked, without the `<count>-` prefix.
+    static func originalName(of fallback: URL) -> String {
+        let name = fallback.lastPathComponent
+        guard let dash = name.firstIndex(of: "-") else { return name }
+        return String(name[name.index(after: dash)...])
+    }
+
+    /// Replaces the offline image for `displayCount` screens with a copy of `source`, or removes
+    /// it when `source` is nil. The copy is made before the old image is removed.
+    static func setFallback(_ source: URL?, forDisplayCount displayCount: Int) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: fallbackDir, withIntermediateDirectories: true)
+        var temp: URL?
+        if let source {
+            let staged = fallbackDir.appendingPathComponent(".\(UUID().uuidString).tmp")
+            try fm.copyItem(at: source, to: staged)
+            temp = staged
+        }
+        do {
+            if let old = fallbackURL(forDisplayCount: displayCount) {
+                try fm.removeItem(at: old)
+            }
+            if let temp, let source {
+                let name = "\(displayCount)-\(source.lastPathComponent)"
+                try fm.moveItem(at: temp, to: fallbackDir.appendingPathComponent(name))
+            }
+        } catch {
+            if let temp { try? fm.removeItem(at: temp) }
+            throw error
+        }
+    }
+
+    /// Shows the offline image for the current screens (see `bestFallback`), or plain black.
+    /// Does not touch the rotation state. Safe to call off the main thread; no-op in legacy mode.
+    static func showFallback(displayMode: DisplayMode) {
+        guard isEnabled else { return }
+        if let fallback = bestFallback() {
+            do {
+                try render(fallback, displayMode: displayMode)
+                Log.info("Source unavailable; showing offline image \(fallback.lastPathComponent).")
+                return
+            } catch {
+                Log.info("Could not show offline image: \(error)")
+            }
+        }
+        onMain { shared.show([:], gravity: .resize) }
+    }
+
+    /// The pick for the current display count, whatever its shape. Without one, another pick only
+    /// if its aspect ratio is close to the current screens'; otherwise nil (black).
+    private static func bestFallback() -> URL? {
+        if let exact = fallbackURL(forDisplayCount: NSScreen.screens.count) { return exact }
+        guard let canvas = try? ScreenLayout.detect().canvasPointSize else { return nil }
+        let candidates = fallbackURLs()
+        let sizes = candidates.map { url -> CGSize in
+            guard let d = imageDimensions(at: url) else { return .zero }
+            return CGSize(width: d.width, height: d.height)
+        }
+        return ImageMath.bestAspectMatch(sizes, canvas: canvas).map { candidates[$0] }
+    }
+
     private var windows: [CGDirectDisplayID: NSWindow] = [:]
 
     /// Shows one image per display. `gravity` controls how each image fits its window:

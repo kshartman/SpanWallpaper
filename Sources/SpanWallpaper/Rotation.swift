@@ -103,6 +103,8 @@ class RotationManager {
 
         guard FileManager.default.isReadableFile(atPath: folder.path) else {
             Log.info("Folder unavailable: \(folderPath) -- skipping tick")
+            // Re-render the fallback so screens connected since the last image aren't blank.
+            DesktopOverlay.showFallback(displayMode: config.displayMode)
             return
         }
 
@@ -168,6 +170,7 @@ class RotationManager {
         if let path = lastAppliedImagePath ?? config?.lastImagePath {
             guard FileManager.default.fileExists(atPath: path) else {
                 Log.info("Last image no longer exists: \(path)")
+                DesktopOverlay.showFallback(displayMode: config?.displayMode ?? .span)
                 return
             }
             do {
@@ -239,11 +242,10 @@ class RotationManager {
         config = saved
 
         if let folderPath = saved.folderPath {
-            let folder = URL(fileURLWithPath: folderPath)
-            guard FileManager.default.fileExists(atPath: folder.path) else {
-                config?.folderPath = nil
-                config?.save()
-                return
+            // A missing folder (e.g. an external drive not mounted yet at login) keeps rotation
+            // configured; ticks skip until it is back, and the overlay shows the fallback image.
+            if !FileManager.default.fileExists(atPath: folderPath) {
+                Log.info("Rotation folder unavailable at launch: \(folderPath)")
             }
             lastAppliedImagePath = saved.lastImagePath
             scheduleTimer()
@@ -258,7 +260,11 @@ class RotationManager {
                 installLaunchAgent()
             }
         } else if let singlePath = saved.singleImagePath {
-            guard FileManager.default.fileExists(atPath: singlePath) else { return }
+            guard FileManager.default.fileExists(atPath: singlePath) else {
+                DesktopOverlay.showFallback(displayMode: saved.displayMode)
+                if DesktopOverlay.isEnabled { installLaunchAgent() }
+                return
+            }
             do {
                 try processImage(at: singlePath, displayMode: saved.displayMode)
                 lastAppliedImagePath = singlePath

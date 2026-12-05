@@ -65,4 +65,36 @@ final class ImageMathTests: XCTestCase {
                                           canvas: CGSize(width: 1920, height: 1080))
         XCTAssertFalse(r2.width.isNaN && r2.height.isNaN)
     }
+
+    // MARK: - bestAspectMatch
+
+    private let single = CGSize(width: 3840, height: 2160)   // 16:9
+    private let dual = CGSize(width: 7680, height: 2160)     // two 16:9 side by side
+    private let triple = CGSize(width: 11520, height: 2160)
+
+    func testPicksImageMatchingEachLayout() {
+        let sizes = [single, dual, triple]
+        XCTAssertEqual(ImageMath.bestAspectMatch(sizes, canvas: CGSize(width: 1920, height: 1080)), 0)
+        XCTAssertEqual(ImageMath.bestAspectMatch(sizes, canvas: CGSize(width: 3840, height: 1080)), 1)
+        XCTAssertEqual(ImageMath.bestAspectMatch(sizes, canvas: CGSize(width: 5760, height: 1080)), 2)
+    }
+
+    func testNoFitReturnsNil() {
+        // Only a single-screen image, but two screens side by side: show black instead.
+        XCTAssertNil(ImageMath.bestAspectMatch([single], canvas: CGSize(width: 3840, height: 1080)))
+        // Only a panorama, laptop alone.
+        XCTAssertNil(ImageMath.bestAspectMatch([dual], canvas: CGSize(width: 1512, height: 982)))
+    }
+
+    func testToleratesSmallAspectDifferences() {
+        // 16:10 image on a 16:9 screen is close enough.
+        XCTAssertEqual(ImageMath.bestAspectMatch([CGSize(width: 2560, height: 1600)],
+                                                 canvas: CGSize(width: 1920, height: 1080)), 0)
+    }
+
+    func testEmptyAndDegenerateInputs() {
+        XCTAssertNil(ImageMath.bestAspectMatch([], canvas: CGSize(width: 1920, height: 1080)))
+        XCTAssertNil(ImageMath.bestAspectMatch([.zero], canvas: CGSize(width: 1920, height: 1080)))
+        XCTAssertNil(ImageMath.bestAspectMatch([single], canvas: .zero))
+    }
 }
