@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0 — 2026-12-30
 
 macOS 27 support: instant wallpaper changes, reliable spanning, offline images and a separate layout for three screens in a row.
 
@@ -16,7 +16,7 @@ macOS 27 support: instant wallpaper changes, reliable spanning, offline images a
 - **Default (Golden Gate) wallpaper flashes**: slice files are no longer deleted while macOS still references them
 - **Lid open / dock reconnect**: screen changes arriving mid-update are queued instead of dropped; overlay windows follow the screens immediately; launch picks the folder for the current layout
 - **Missing folder at login** no longer clears the rotation folder; a mounted drive triggers a redraw
-- **setup.sh** no longer fails when no code-signing identity exists
+- **setup.sh** and **build-pkg.sh** no longer fail when no code-signing identity exists
 
 ### Under the hood
 - `DisplayLayout` (layout keys) and `ImageMath.bestAspectMatch` in SpanWallpaperLib, with tests

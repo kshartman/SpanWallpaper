@@ -264,7 +264,7 @@ if $SIGN; then
     codesign --force --options runtime --timestamp --sign "$APP_SIGN_ID" "$BUNDLE" 2>&1
     echo "Signed app with: $APP_SIGN_ID"
 else
-    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | head -1 | sed 's/.*"\(.*\)".*/\1/')
+    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)
     if [[ -n "$SIGN_ID" ]]; then
         codesign --force --sign "$SIGN_ID" "$BUNDLE" 2>&1
         echo "Signed with: $SIGN_ID"
